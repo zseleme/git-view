@@ -1,4 +1,5 @@
 import git, { TREE } from 'isomorphic-git';
+import http from 'isomorphic-git/http/web';
 import { createBrowserFs } from './fsAdapter';
 import type {
   ChangedFile,
@@ -450,4 +451,134 @@ export class GitRepoReader {
     ]);
     return { oldText, newText };
   }
+
+  async getOriginUrl(): Promise<string | null> {
+    try {
+      const val = await git.getConfig({
+        fs: this.fs,
+        dir: this.dir,
+        path: 'remote.origin.url',
+      });
+      return typeof val === 'string' ? val : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async getUserIdentity(): Promise<{ name: string; email: string }> {
+    const name = await git
+      .getConfig({ fs: this.fs, dir: this.dir, path: 'user.name' })
+      .catch(() => null);
+    const email = await git
+      .getConfig({ fs: this.fs, dir: this.dir, path: 'user.email' })
+      .catch(() => null);
+    return {
+      name: typeof name === 'string' && name ? name : 'Git Viewer User',
+      email: typeof email === 'string' && email ? email : 'user@local',
+    };
+  }
+
+  async createBranch(name: string, startOid?: string, checkout = true): Promise<void> {
+    await git.branch({
+      fs: this.fs,
+      dir: this.dir,
+      ref: name.trim(),
+      object: startOid,
+      checkout,
+    });
+  }
+
+  async createTag(name: string, targetOid: string, message?: string): Promise<void> {
+    const trimmedMsg = message?.trim();
+    if (trimmedMsg) {
+      const tagger = await this.getUserIdentity();
+      await git.annotatedTag({
+        fs: this.fs,
+        dir: this.dir,
+        ref: name.trim(),
+        object: targetOid,
+        message: trimmedMsg,
+        tagger,
+      });
+    } else {
+      await git.tag({
+        fs: this.fs,
+        dir: this.dir,
+        ref: name.trim(),
+        object: targetOid,
+      });
+    }
+  }
+
+  async checkoutBranch(branchName: string): Promise<void> {
+    await git.checkout({
+      fs: this.fs,
+      dir: this.dir,
+      ref: branchName,
+    });
+  }
+
+  async mergeBranch(ours: string, theirs: string): Promise<void> {
+    const author = await this.getUserIdentity();
+    await git.merge({
+      fs: this.fs,
+      dir: this.dir,
+      ours,
+      theirs,
+      author,
+    });
+  }
+
+  async pullHttps(url: string, username: string, token: string): Promise<void> {
+    const author = await this.getUserIdentity();
+    await git.pull({
+      fs: this.fs,
+      http,
+      dir: this.dir,
+      url: url.trim(),
+      singleBranch: true,
+      author,
+      onAuth: () => ({
+        username: username.trim() || 'oauth2',
+        password: token.trim(),
+      }),
+    });
+  }
+
+  async pushHttps(
+    url: string,
+    username: string,
+    token: string,
+    ref?: string,
+  ): Promise<void> {
+    await git.push({
+      fs: this.fs,
+      http,
+      dir: this.dir,
+      url: url.trim(),
+      ref,
+      onAuth: () => ({
+        username: username.trim() || 'oauth2',
+        password: token.trim(),
+      }),
+    });
+  }
+}
+
+export function sshToHttpsUrl(remoteUrl: string | null): string {
+  if (!remoteUrl) return '';
+  if (remoteUrl.startsWith('http://') || remoteUrl.startsWith('https://')) {
+    return remoteUrl;
+  }
+  // git@host:group/repo.git -> https://host/group/repo.git
+  const scpMatch = remoteUrl.match(/^[^@]+@([^:]+):(.+)$/);
+  if (scpMatch) {
+    return `https://${scpMatch[1]}/${scpMatch[2]}`;
+  }
+  // ssh://git@host(:port)?/group/repo.git -> https://host/group/repo.git
+  const sshMatch = remoteUrl.match(/^ssh:\/\/[^@]+@([^/:]+)(?::\d+)?\/(.+)$/);
+  if (sshMatch) {
+    return `https://${sshMatch[1]}/${sshMatch[2]}`;
+  }
+  return remoteUrl;
 }

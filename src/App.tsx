@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderGit2, FolderOpen, Trash2 } from 'lucide-react';
+import { ActionModals, type ModalKind } from './components/ActionModals';
 import { CommitDetails } from './components/CommitDetails';
 import { CommitGraphList } from './components/CommitGraphList';
 import { DiffViewer } from './components/DiffViewer';
 import { Sidebar, type SidebarView } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
-import { GitRepoReader } from './git/gitReader';
+import { GitRepoReader, sshToHttpsUrl } from './git/gitReader';
 import { listRecentRepos, removeRecentRepo, saveRecentRepo } from './git/recentRepos';
 import type { ChangedFile, GitCommit, RecentRepo, RepoSummary } from './types/git';
 import { buildCommitGraph } from './utils/commitGraph';
@@ -41,6 +42,11 @@ export default function App() {
     newText: '',
   });
   const [loadingDiff, setLoadingDiff] = useState(false);
+
+  const [modalKind, setModalKind] = useState<ModalKind>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [defaultHttpsUrl, setDefaultHttpsUrl] = useState('');
 
   // Resizable panel dimensions (persisted in localStorage)
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -185,6 +191,64 @@ export default function App() {
     await openDirectoryHandle(activeSession.handle, activeSession.id);
   };
 
+  const ensureWritePermission = async (handle: FileSystemDirectoryHandle) => {
+    const permHandle = handle as unknown as {
+      queryPermission(desc: { mode: string }): Promise<PermissionState>;
+      requestPermission(desc: { mode: string }): Promise<PermissionState>;
+    };
+    if ((await permHandle.queryPermission({ mode: 'readwrite' })) !== 'granted') {
+      const res = await permHandle.requestPermission({ mode: 'readwrite' });
+      if (res !== 'granted') {
+        throw new Error('Permissão de escrita (readwrite) negada pelo navegador.');
+      }
+    }
+  };
+
+  const handleOpenActionModal = async (kind: Exclude<ModalKind, null>) => {
+    if (!activeSession) return;
+    setActionError(null);
+    if (kind === 'pull' || kind === 'push') {
+      const rawUrl = await activeSession.reader.getOriginUrl();
+      setDefaultHttpsUrl(sshToHttpsUrl(rawUrl));
+    }
+    setModalKind(kind);
+  };
+
+  const runWriteAction = async (fn: () => Promise<void>) => {
+    if (!activeSession) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await ensureWritePermission(activeSession.handle);
+      await fn();
+      setModalKind(null);
+      await openDirectoryHandle(activeSession.handle, activeSession.id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('cors') || msg.toLowerCase().includes('failed to fetch')) {
+        setActionError(
+          `${msg}\n\nDica: O servidor Git (GitLab/GitHub) pode estar bloqueando requisições diretas do navegador por CORS nos endpoints .git/info/refs.`,
+        );
+      } else {
+        setActionError(msg);
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCheckoutBranch = async (branchName: string) => {
+    if (!activeSession) return;
+    setErrorMsg(null);
+    try {
+      await ensureWritePermission(activeSession.handle);
+      await activeSession.reader.checkoutBranch(branchName);
+      await openDirectoryHandle(activeSession.handle, activeSession.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao fazer checkout.');
+    }
+  };
+
   const handleLoadMore = async () => {
     if (!activeSession || loadingMore) return;
     setLoadingMore(true);
@@ -321,6 +385,7 @@ export default function App() {
         onOpenNewRepo={handleOpenPicker}
         onOpenRecent={(r) => openDirectoryHandle(r.handle, r.id)}
         onRefresh={handleRefresh}
+        onAction={handleOpenActionModal}
       />
 
       {errorMsg && (
@@ -411,6 +476,7 @@ export default function App() {
               setSelectedRefName(name);
             }}
             onSelectStash={handleSelectOid}
+            onCheckoutBranch={handleCheckoutBranch}
             statusText={loadingRepo ? 'Carregando...' : 'Ready'}
           />
 
@@ -478,6 +544,46 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeSession && (
+        <ActionModals
+          kind={modalKind}
+          currentBranch={activeSession.summary.currentBranch}
+          selectedCommit={selectedCommit}
+          branches={activeSession.summary.branches}
+          remotes={activeSession.summary.remotes}
+          defaultHttpsUrl={defaultHttpsUrl}
+          busy={actionBusy}
+          error={actionError}
+          onClose={() => setModalKind(null)}
+          onAddBranch={(name, startOid, checkout) =>
+            runWriteAction(() => activeSession.reader.createBranch(name, startOid, checkout))
+          }
+          onAddTag={(name, targetOid, message) =>
+            runWriteAction(() => activeSession.reader.createTag(name, targetOid, message))
+          }
+          onMerge={(theirs) =>
+            runWriteAction(async () => {
+              const ours = activeSession.summary.currentBranch;
+              if (!ours) throw new Error('Nenhuma branch atual (HEAD detached).');
+              await activeSession.reader.mergeBranch(ours, theirs);
+            })
+          }
+          onPull={(url, username, token) =>
+            runWriteAction(() => activeSession.reader.pullHttps(url, username, token))
+          }
+          onPush={(url, username, token) =>
+            runWriteAction(() =>
+              activeSession.reader.pushHttps(
+                url,
+                username,
+                token,
+                activeSession.summary.currentBranch ?? undefined,
+              ),
+            )
+          }
+        />
       )}
     </div>
   );

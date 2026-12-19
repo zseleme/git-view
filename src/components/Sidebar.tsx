@@ -23,6 +23,7 @@ interface SidebarProps {
   onSelectView: (view: SidebarView) => void;
   onSelectRef: (refOid: string | null, refName: string | null) => void;
   onSelectStash: (oid: string) => void;
+  onCheckoutBranch?: (branchName: string) => void;
   statusText: string;
 }
 
@@ -115,6 +116,7 @@ export function Sidebar({
   onSelectView,
   onSelectRef,
   onSelectStash,
+  onCheckoutBranch,
   statusText,
 }: SidebarProps) {
   const [openSection, setOpenSection] = useState<AccordionSection>('my-history');
@@ -182,6 +184,12 @@ export function Sidebar({
             onSelectView('history');
             onSelectRef(b.oid, b.fullName);
           }}
+          onDoubleClick={() => {
+            if (b.type === 'branch' && onCheckoutBranch && !isCurrent) {
+              onCheckoutBranch(b.name);
+            }
+          }}
+          title={b.type === 'branch' && !isCurrent ? 'Duplo clique para fazer checkout' : undefined}
           className={`group flex items-center gap-1.5 pr-2 py-[3px] cursor-pointer text-[12px] ${
             indented ? 'pl-4' : 'pl-2'
           } ${

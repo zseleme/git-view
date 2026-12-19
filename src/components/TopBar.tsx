@@ -1,5 +1,6 @@
 import { FolderOpen, Plus, RefreshCw, X } from 'lucide-react';
 import type { RecentRepo } from '../types/git';
+import type { ModalKind } from './ActionModals';
 
 export interface OpenTab {
   id: string;
@@ -16,6 +17,7 @@ interface TopBarProps {
   onOpenNewRepo: () => void;
   onOpenRecent: (repo: RecentRepo) => void;
   onRefresh: () => void;
+  onAction: (kind: Exclude<ModalKind, null>) => void;
 }
 
 function PullIcon() {
@@ -110,7 +112,7 @@ function RevertIcon() {
   );
 }
 
-const READONLY_TITLE = 'Ação indisponível no modo somente leitura no navegador';
+const LOCAL_AGENT_TITLE = 'Requer agente local (não suportado nativamente no navegador)';
 
 export function TopBar({
   tabs,
@@ -120,6 +122,7 @@ export function TopBar({
   onCloseTab,
   onOpenNewRepo,
   onRefresh,
+  onAction,
 }: TopBarProps) {
   return (
     <header className="select-none shrink-0">
@@ -190,9 +193,10 @@ export function TopBar({
         {/* Pull / Push */}
         <button
           type="button"
-          disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading}
+          onClick={() => onAction('pull')}
+          title="Pull via HTTPS + Token"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <PullIcon />
           <span className="text-[10px] mt-0.5">Pull v</span>
@@ -200,9 +204,10 @@ export function TopBar({
 
         <button
           type="button"
-          disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading}
+          onClick={() => onAction('push')}
+          title="Push via HTTPS + Token"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <PushIcon />
           <span className="text-[10px] mt-0.5">Push</span>
@@ -213,9 +218,10 @@ export function TopBar({
         {/* Add Branch / Add Tag */}
         <button
           type="button"
-          disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading}
+          onClick={() => onAction('add-branch')}
+          title="Criar nova branch no repositório local"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <AddBranchIcon />
           <span className="text-[10px] mt-0.5">Add Branch</span>
@@ -223,9 +229,10 @@ export function TopBar({
 
         <button
           type="button"
-          disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading}
+          onClick={() => onAction('add-tag')}
+          title="Criar nova tag no commit selecionado"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <AddTagIcon />
           <span className="text-[10px] mt-0.5">Add Tag</span>
@@ -236,9 +243,10 @@ export function TopBar({
         {/* Merge / Rebase / Cherry-Pick / Revert */}
         <button
           type="button"
-          disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading}
+          onClick={() => onAction('merge')}
+          title="Mesclar outra branch na branch atual"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <MergeIcon />
           <span className="text-[10px] mt-0.5">Merge</span>
@@ -247,8 +255,8 @@ export function TopBar({
         <button
           type="button"
           disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          title={LOCAL_AGENT_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-40 cursor-not-allowed shrink-0"
         >
           <RebaseIcon />
           <span className="text-[10px] mt-0.5">Rebase</span>
@@ -257,8 +265,8 @@ export function TopBar({
         <button
           type="button"
           disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          title={LOCAL_AGENT_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-40 cursor-not-allowed shrink-0"
         >
           <CherryPickIcon />
           <span className="text-[10px] mt-0.5">Cherry-Pick</span>
@@ -267,8 +275,8 @@ export function TopBar({
         <button
           type="button"
           disabled
-          title={READONLY_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+          title={LOCAL_AGENT_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-40 cursor-not-allowed shrink-0"
         >
           <RevertIcon />
           <span className="text-[10px] mt-0.5">Revert</span>

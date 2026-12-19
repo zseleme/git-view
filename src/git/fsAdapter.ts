@@ -40,14 +40,17 @@ function createStat(kind: 'file' | 'dir', size = 0, mtimeMs = 0): StatResult {
 }
 
 /**
- * Creates a read-only `fs.promises`-compatible adapter for isomorphic-git
+ * Creates a read/write `fs.promises`-compatible adapter for isomorphic-git
  * backed by a browser FileSystemDirectoryHandle.
  */
 export function createBrowserFs(rootHandle: FileSystemDirectoryHandle) {
   const dirCache = new Map<string, FileSystemDirectoryHandle>();
   dirCache.set('', rootHandle);
 
-  async function resolveDir(parts: string[]): Promise<FileSystemDirectoryHandle> {
+  async function resolveDir(
+    parts: string[],
+    create = false,
+  ): Promise<FileSystemDirectoryHandle> {
     const key = parts.join('/');
     const cached = dirCache.get(key);
     if (cached) return cached;
@@ -61,7 +64,7 @@ export function createBrowserFs(rootHandle: FileSystemDirectoryHandle) {
         current = hit;
       } else {
         try {
-          current = await current.getDirectoryHandle(part);
+          current = await current.getDirectoryHandle(part, { create });
           dirCache.set(built, current);
         } catch (err) {
           const domErr = err as DOMException;
@@ -143,6 +146,92 @@ export function createBrowserFs(rootHandle: FileSystemDirectoryHandle) {
       return new Uint8Array(buf);
     },
 
+    async writeFile(
+      filepath: string,
+      data: Uint8Array | string,
+      _options?: unknown,
+    ): Promise<void> {
+      const parts = normalizeParts(filepath);
+      if (parts.length === 0) {
+        throw makeFsError('EISDIR', `EISDIR: illegal operation on a directory '${filepath}'`);
+      }
+      const parent = await resolveDir(parts.slice(0, -1), true);
+      const name = parts[parts.length - 1];
+      const fileHandle = await parent.getFileHandle(name, { create: true });
+      const writable = await fileHandle.createWritable();
+      try {
+        if (typeof data === 'string') {
+          await writable.write(data);
+        } else {
+          // Copy into a clean ArrayBuffer-backed Uint8Array for FileSystemWritableFileStream
+          const copy = new Uint8Array(data.byteLength);
+          copy.set(data);
+          await writable.write(copy);
+        }
+      } finally {
+        await writable.close();
+      }
+    },
+
+    async unlink(filepath: string): Promise<void> {
+      const parts = normalizeParts(filepath);
+      if (parts.length === 0) return;
+      const parent = await resolveDir(parts.slice(0, -1));
+      const name = parts[parts.length - 1];
+      try {
+        await parent.removeEntry(name);
+      } catch (err) {
+        const domErr = err as DOMException;
+        if (domErr?.name === 'NotFoundError') {
+          throw makeFsError('ENOENT', `ENOENT: no such file '${filepath}'`);
+        }
+        throw err;
+      }
+    },
+
+    async mkdir(filepath: string, options?: { recursive?: boolean }): Promise<void> {
+      const parts = normalizeParts(filepath);
+      if (parts.length === 0) return;
+      if (options?.recursive) {
+        await resolveDir(parts, true);
+        return;
+      }
+      const parent = await resolveDir(parts.slice(0, -1));
+      const name = parts[parts.length - 1];
+      try {
+        const dir = await parent.getDirectoryHandle(name, { create: true });
+        dirCache.set(parts.join('/'), dir);
+      } catch (err) {
+        const domErr = err as DOMException;
+        if (domErr?.name === 'NotFoundError') {
+          throw makeFsError('ENOENT', `ENOENT: no such directory '${filepath}'`);
+        }
+        throw err;
+      }
+    },
+
+    async rmdir(filepath: string): Promise<void> {
+      const parts = normalizeParts(filepath);
+      if (parts.length === 0) return;
+      const parent = await resolveDir(parts.slice(0, -1));
+      const name = parts[parts.length - 1];
+      try {
+        await parent.removeEntry(name, { recursive: true });
+        const prefix = parts.join('/');
+        for (const k of dirCache.keys()) {
+          if (k === prefix || k.startsWith(`${prefix}/`)) {
+            dirCache.delete(k);
+          }
+        }
+      } catch (err) {
+        const domErr = err as DOMException;
+        if (domErr?.name === 'NotFoundError') {
+          throw makeFsError('ENOENT', `ENOENT: no such directory '${filepath}'`);
+        }
+        throw err;
+      }
+    },
+
     async readdir(filepath: string): Promise<string[]> {
       const parts = normalizeParts(filepath);
       const dir = await resolveDir(parts);
@@ -170,24 +259,8 @@ export function createBrowserFs(rootHandle: FileSystemDirectoryHandle) {
       throw makeFsError('EINVAL', 'Symlinks are not supported in browser File System Access API');
     },
 
-    async writeFile(): Promise<void> {
-      throw makeFsError('EROFS', 'Read-only filesystem');
-    },
-
-    async unlink(): Promise<void> {
-      throw makeFsError('EROFS', 'Read-only filesystem');
-    },
-
-    async mkdir(): Promise<void> {
-      throw makeFsError('EROFS', 'Read-only filesystem');
-    },
-
-    async rmdir(): Promise<void> {
-      throw makeFsError('EROFS', 'Read-only filesystem');
-    },
-
     async symlink(): Promise<void> {
-      throw makeFsError('EROFS', 'Read-only filesystem');
+      throw makeFsError('EINVAL', 'Symlinks are not supported in browser File System Access API');
     },
   };
 
