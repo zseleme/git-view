@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@import "highlight.js/styles/vs2015.css";
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #3c3c3e #1e1e1f;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: #1e1e1f;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: #3c3c3e;
+    border-radius: 4px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: #525256;
+  }
+}
+
+.hljs {
+  background: transparent !important;
+  padding: 0 !important;
+}

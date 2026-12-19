@@ -1,0 +1,432 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FolderGit2, FolderOpen, Trash2 } from 'lucide-react';
+import { CommitDetails } from './components/CommitDetails';
+import { CommitGraphList } from './components/CommitGraphList';
+import { DiffViewer } from './components/DiffViewer';
+import { Sidebar, type SidebarView } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { GitRepoReader } from './git/gitReader';
+import { listRecentRepos, removeRecentRepo, saveRecentRepo } from './git/recentRepos';
+import type { ChangedFile, GitCommit, RecentRepo, RepoSummary } from './types/git';
+import { buildCommitGraph } from './utils/commitGraph';
+
+interface RepoSession {
+  id: string;
+  name: string;
+  handle: FileSystemDirectoryHandle;
+  reader: GitRepoReader;
+  summary: RepoSummary;
+  maxCommits: number;
+}
+
+export default function App() {
+  const [sessions, setSessions] = useState<RepoSession[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [recentRepos, setRecentRepos] = useState<RecentRepo[]>([]);
+  const [loadingRepo, setLoadingRepo] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [activeView, setActiveView] = useState<SidebarView>('history');
+  const [selectedRefOid, setSelectedRefOid] = useState<string | null>(null);
+  const [selectedRefName, setSelectedRefName] = useState<string | null>(null);
+
+  const [selectedCommit, setSelectedCommit] = useState<GitCommit | null>(null);
+  const [changedFiles, setChangedFiles] = useState<ChangedFile[]>([]);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+
+  const [selectedFile, setSelectedFile] = useState<ChangedFile | null>(null);
+  const [diffTexts, setDiffTexts] = useState<{ oldText: string; newText: string }>({
+    oldText: '',
+    newText: '',
+  });
+  const [loadingDiff, setLoadingDiff] = useState(false);
+
+  // Resizable bottom diff pane height (percentage)
+  const [diffHeightPct, setDiffHeightPct] = useState(42);
+  const draggingRef = useRef(false);
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeId) ?? null,
+    [sessions, activeId],
+  );
+
+  useEffect(() => {
+    listRecentRepos()
+      .then(setRecentRepos)
+      .catch(() => {});
+  }, []);
+
+  const handleSelectCommit = useCallback(
+    async (commit: GitCommit, readerOverride?: GitRepoReader) => {
+      const reader = readerOverride ?? activeSession?.reader;
+      if (!reader) return;
+
+      setSelectedCommit(commit);
+      setSelectedFile(null);
+      setDiffTexts({ oldText: '', newText: '' });
+      setLoadingFiles(true);
+
+      try {
+        const files = await reader.getChangedFiles(commit);
+        setChangedFiles(files);
+        if (files.length > 0) {
+          setSelectedFile(files[0]);
+          setLoadingDiff(true);
+          const texts = await reader.getFileDiffTexts(commit, files[0].path);
+          setDiffTexts(texts);
+          setLoadingDiff(false);
+        }
+      } catch (err) {
+        console.error(err);
+        setChangedFiles([]);
+      } finally {
+        setLoadingFiles(false);
+      }
+    },
+    [activeSession],
+  );
+
+  const openDirectoryHandle = useCallback(
+    async (handle: FileSystemDirectoryHandle, existingId?: string) => {
+      setErrorMsg(null);
+      setLoadingRepo(true);
+      try {
+        // Request read permission if needed (for recent repos from IndexedDB)
+        const permHandle = handle as unknown as {
+          queryPermission(desc: { mode: string }): Promise<PermissionState>;
+          requestPermission(desc: { mode: string }): Promise<PermissionState>;
+        };
+        if ((await permHandle.queryPermission({ mode: 'read' })) !== 'granted') {
+          const res = await permHandle.requestPermission({ mode: 'read' });
+          if (res !== 'granted') {
+            throw new Error('Permissão de leitura negada para a pasta.');
+          }
+        }
+
+        const reader = new GitRepoReader(handle);
+        const summary = await reader.loadSummary(400);
+        const id = existingId ?? `${handle.name}-${Date.now()}`;
+
+        const session: RepoSession = {
+          id,
+          name: handle.name,
+          handle,
+          reader,
+          summary,
+          maxCommits: 400,
+        };
+
+        setSessions((prev) => {
+          const filtered = prev.filter((s) => s.id !== id);
+          return [...filtered, session];
+        });
+        setActiveId(id);
+        setActiveView('history');
+        setSelectedRefOid(null);
+        setSelectedRefName(null);
+
+        await saveRecentRepo({
+          id,
+          name: handle.name,
+          handle,
+          lastOpened: Date.now(),
+        });
+        setRecentRepos(await listRecentRepos());
+
+        if (summary.commits.length > 0) {
+          await handleSelectCommit(summary.commits[0], reader);
+        } else {
+          setSelectedCommit(null);
+          setChangedFiles([]);
+          setSelectedFile(null);
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Erro ao abrir repositório.');
+      } finally {
+        setLoadingRepo(false);
+      }
+    },
+    [handleSelectCommit],
+  );
+
+  const handleOpenPicker = async () => {
+    const picker = (window as unknown as { showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle> })
+      .showDirectoryPicker;
+    if (!picker) {
+      setErrorMsg(
+        'Seu navegador não suporta a File System Access API. Use Google Chrome ou Microsoft Edge.',
+      );
+      return;
+    }
+    try {
+      const handle = await picker();
+      await openDirectoryHandle(handle);
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'AbortError') {
+        setErrorMsg(err instanceof Error ? err.message : 'Não foi possível abrir a pasta.');
+      }
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (!activeSession) return;
+    await openDirectoryHandle(activeSession.handle, activeSession.id);
+  };
+
+  const handleLoadMore = async () => {
+    if (!activeSession || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const nextLimit = activeSession.maxCommits + 400;
+      const summary = await activeSession.reader.loadSummary(nextLimit);
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeSession.id ? { ...s, summary, maxCommits: nextLimit } : s,
+        ),
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleSelectFile = async (file: ChangedFile) => {
+    if (!activeSession || !selectedCommit) return;
+    setSelectedFile(file);
+    setLoadingDiff(true);
+    try {
+      const texts = await activeSession.reader.getFileDiffTexts(selectedCommit, file.path);
+      setDiffTexts(texts);
+    } finally {
+      setLoadingDiff(false);
+    }
+  };
+
+  const handleSelectOid = async (oid: string) => {
+    if (!activeSession) return;
+    const found = activeSession.summary.commits.find((c) => c.oid === oid);
+    if (found) {
+      setActiveView('history');
+      await handleSelectCommit(found);
+    }
+  };
+
+  // Filter commits by selected branch/ref if one is chosen in sidebar
+  const visibleCommits = useMemo(() => {
+    if (!activeSession) return [];
+    const all = activeSession.summary.commits;
+    if (!selectedRefOid) return all;
+
+    // Collect reachable OIDs from selectedRefOid among loaded commits
+    const byOid = new Map<string, GitCommit>();
+    for (const c of all) byOid.set(c.oid, c);
+
+    const reachable = new Set<string>();
+    const queue = [selectedRefOid];
+    while (queue.length > 0) {
+      const oid = queue.shift()!;
+      if (reachable.has(oid)) continue;
+      const c = byOid.get(oid);
+      if (!c) continue;
+      reachable.add(oid);
+      for (const p of c.parents) {
+        if (!reachable.has(p)) queue.push(p);
+      }
+    }
+    return all.filter((c) => reachable.has(c.oid));
+  }, [activeSession, selectedRefOid]);
+
+  const graphRows = useMemo(() => buildCommitGraph(visibleCommits), [visibleCommits]);
+
+  // Vertical splitter drag handlers
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingRef.current) return;
+      const pct = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
+      setDiffHeightPct(Math.max(20, Math.min(75, pct)));
+    };
+    const onMouseUp = () => {
+      draggingRef.current = false;
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
+
+  const handleCloseTab = (id: string) => {
+    setSessions((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      if (activeId === id) {
+        setActiveId(next.length > 0 ? next[next.length - 1].id : null);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#1b1b1c] text-[#cccccc] overflow-hidden">
+      <TopBar
+        tabs={sessions.map((s) => ({ id: s.id, name: s.name }))}
+        activeTabId={activeId}
+        recentRepos={recentRepos}
+        loading={loadingRepo}
+        onSelectTab={(id) => {
+          setActiveId(id);
+          const s = sessions.find((x) => x.id === id);
+          if (s && s.summary.commits[0]) {
+            handleSelectCommit(s.summary.commits[0], s.reader);
+          }
+        }}
+        onCloseTab={handleCloseTab}
+        onOpenNewRepo={handleOpenPicker}
+        onOpenRecent={(r) => openDirectoryHandle(r.handle, r.id)}
+        onRefresh={handleRefresh}
+      />
+
+      {errorMsg && (
+        <div className="px-3 py-1.5 bg-[#5a1d1d] border-b border-[#be1100] text-[12px] text-white flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-xs underline cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {!activeSession ? (
+        /* Welcome / Empty State */
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#252526] border border-[#3c3c3e] rounded-lg p-6 shadow-xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded bg-[#2a62b8]/20 border border-[#4ea1ff]/40 flex items-center justify-center">
+                <FolderGit2 className="w-5 h-5 text-[#4ea1ff]" />
+              </div>
+              <div>
+                <h1 className="text-[15px] font-semibold text-white">Git Viewer</h1>
+                <p className="text-[12px] text-[#9d9da0]">
+                  Leitura local no navegador via File System Access API
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenPicker}
+              disabled={loadingRepo}
+              className="w-full py-2.5 px-4 rounded bg-[#0e639c] hover:bg-[#1177bb] text-white text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <FolderOpen className="w-4 h-4" />
+              {loadingRepo ? 'Carregando repositório...' : 'Abrir Repositório Local'}
+            </button>
+
+            {recentRepos.length > 0 && (
+              <div className="mt-5">
+                <div className="text-[11px] uppercase tracking-wider text-[#858585] mb-2">
+                  Recentes
+                </div>
+                <div className="space-y-1">
+                  {recentRepos.map((repo) => (
+                    <div
+                      key={repo.id}
+                      onClick={() => openDirectoryHandle(repo.handle, repo.id)}
+                      className="group flex items-center justify-between px-2.5 py-1.5 rounded bg-[#1e1e1f] hover:bg-[#2a2d2e] border border-[#2d2d30] cursor-pointer text-[12px]"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <FolderGit2 className="w-3.5 h-3.5 text-[#4ea1ff] shrink-0" />
+                        <span className="truncate text-[#e0e0e0]">{repo.name}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          await removeRecentRepo(repo.id);
+                          setRecentRepos(await listRecentRepos());
+                        }}
+                        className="opacity-0 group-hover:opacity-100 text-[#858585] hover:text-[#f14c4c] p-0.5 cursor-pointer"
+                        title="Remover dos recentes"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* Main Fork-style Workspace */
+        <div className="flex-1 flex overflow-hidden min-h-0">
+          <Sidebar
+            repo={activeSession.summary}
+            activeView={activeView}
+            selectedRef={selectedRefName}
+            onSelectView={setActiveView}
+            onSelectRef={(oid, name) => {
+              setSelectedRefOid(oid);
+              setSelectedRefName(name);
+            }}
+            onSelectStash={handleSelectOid}
+            statusText={loadingRepo ? 'Carregando...' : 'Ready'}
+          />
+
+          {/* Right main area: top (graph + details) and bottom (diff viewer) */}
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            {/* Top half */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              <CommitGraphList
+                rows={graphRows}
+                selectedOid={selectedCommit?.oid ?? null}
+                currentBranch={activeSession.summary.currentBranch}
+                selectedRefName={selectedRefName}
+                activeView={activeView}
+                reflog={activeSession.summary.reflog}
+                hasMoreCommits={activeSession.summary.hasMoreCommits}
+                loadingMore={loadingMore}
+                onSelectCommit={(c) => handleSelectCommit(c)}
+                onSelectReflogOid={handleSelectOid}
+                onClearRefFilter={() => {
+                  setSelectedRefOid(null);
+                  setSelectedRefName(null);
+                }}
+                onLoadMore={handleLoadMore}
+              />
+
+              <CommitDetails
+                commit={selectedCommit}
+                changedFiles={changedFiles}
+                loadingFiles={loadingFiles}
+                selectedFile={selectedFile}
+                onSelectFile={handleSelectFile}
+              />
+            </div>
+
+            {/* Resizable horizontal splitter */}
+            <div
+              onMouseDown={() => {
+                draggingRef.current = true;
+              }}
+              className="h-1 bg-[#2d2d30] hover:bg-[#4ea1ff] cursor-row-resize shrink-0 transition-colors"
+            />
+
+            {/* Bottom half: Diff viewer */}
+            <div style={{ height: `${diffHeightPct}%` }} className="flex flex-col shrink-0 min-h-0">
+              <DiffViewer
+                file={selectedFile}
+                oldText={diffTexts.oldText}
+                newText={diffTexts.newText}
+                loading={loadingDiff}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
