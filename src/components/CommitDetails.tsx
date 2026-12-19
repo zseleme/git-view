@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, FileDiff, FileMinus, FilePlus, Filter, Search, X } from 'lucide-react';
 import type { ChangedFile, GitCommit } from '../types/git';
 import { formatGitDate, getAvatarColor, getInitials, splitFilePath } from '../utils/formatters';
 
 interface CommitDetailsProps {
+  width: number;
   commit: GitCommit | null;
   changedFiles: ChangedFile[];
   loadingFiles: boolean;
@@ -22,6 +23,7 @@ function FileStatusIcon({ status }: { status: ChangedFile['status'] }) {
 }
 
 export function CommitDetails({
+  width,
   commit,
   changedFiles,
   loadingFiles,
@@ -30,6 +32,28 @@ export function CommitDetails({
 }: CommitDetailsProps) {
   const [fileFilter, setFileFilter] = useState('');
   const [copied, setCopied] = useState(false);
+  const [messageHeightPct, setMessageHeightPct] = useState(48);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const draggingSplitRef = useRef(false);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingSplitRef.current || !containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const pct = ((e.clientY - rect.top) / rect.height) * 100;
+      setMessageHeightPct(Math.max(18, Math.min(82, pct)));
+    };
+    const onMouseUp = () => {
+      draggingSplitRef.current = false;
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
 
   const filteredFiles = useMemo(() => {
     const q = fileFilter.trim().toLowerCase();
@@ -39,7 +63,10 @@ export function CommitDetails({
 
   if (!commit) {
     return (
-      <div className="w-[420px] shrink-0 border-l border-[#2d2d30] bg-[#1e1e1f] flex items-center justify-center text-[12px] text-[#7a7a7e]">
+      <div
+        style={{ width }}
+        className="shrink-0 bg-[#1e1e1f] flex items-center justify-center text-[12px] text-[#7a7a7e]"
+      >
         Selecione um commit para ver os detalhes
       </div>
     );
@@ -55,9 +82,16 @@ export function CommitDetails({
   };
 
   return (
-    <div className="w-[420px] shrink-0 border-l border-[#2d2d30] bg-[#1e1e1f] flex flex-col overflow-hidden select-none">
+    <div
+      ref={containerRef}
+      style={{ width }}
+      className="shrink-0 bg-[#1e1e1f] flex flex-col overflow-hidden select-none"
+    >
       {/* Commit header + message */}
-      <div className="p-3 border-b border-[#2d2d30] overflow-y-auto max-h-[55%] select-text">
+      <div
+        style={{ height: `${messageHeightPct}%` }}
+        className="p-3 overflow-y-auto shrink-0 select-text"
+      >
         <div className="flex items-start gap-3">
           <div
             style={{ backgroundColor: avatarBg }}
@@ -98,6 +132,14 @@ export function CommitDetails({
           )}
         </div>
       </div>
+
+      {/* Resizable divider between commit message and changed files */}
+      <div
+        onMouseDown={() => {
+          draggingSplitRef.current = true;
+        }}
+        className="h-1 bg-[#2d2d30] hover:bg-[#4ea1ff] cursor-row-resize shrink-0 transition-colors"
+      />
 
       {/* Changed files header */}
       <div className="px-3 py-1.5 border-b border-[#2d2d30] bg-[#252526] flex items-center justify-between gap-2 shrink-0">

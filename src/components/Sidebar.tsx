@@ -15,6 +15,7 @@ import type { GitRef, RepoSummary } from '../types/git';
 export type SidebarView = 'history' | 'reflog';
 
 interface SidebarProps {
+  width: number;
   repo: RepoSummary | null;
   activeView: SidebarView;
   selectedRef: string | null;
@@ -25,6 +26,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  width,
   repo,
   activeView,
   selectedRef,
@@ -55,7 +57,10 @@ export function Sidebar({
   };
 
   return (
-    <aside className="w-[230px] shrink-0 bg-[#1e1e1f] border-r border-[#2d2d30] flex flex-col select-none text-[12px]">
+    <aside
+      style={{ width }}
+      className="shrink-0 bg-[#1e1e1f] flex flex-col select-none text-[12px]"
+    >
       {/* Top mode switcher like Fork: Local Files / History */}
       <div className="flex items-center gap-1 px-2 py-1.5 border-b border-[#2d2d30] bg-[#252526]">
         <button

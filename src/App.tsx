@@ -42,9 +42,20 @@ export default function App() {
   });
   const [loadingDiff, setLoadingDiff] = useState(false);
 
-  // Resizable bottom diff pane height (percentage)
-  const [diffHeightPct, setDiffHeightPct] = useState(42);
-  const draggingRef = useRef(false);
+  // Resizable panel dimensions (persisted in localStorage)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('gv_sidebarWidth'));
+    return saved >= 150 && saved <= 500 ? saved : 230;
+  });
+  const [detailsWidth, setDetailsWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('gv_detailsWidth'));
+    return saved >= 240 && saved <= 800 ? saved : 420;
+  });
+  const [diffHeightPct, setDiffHeightPct] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('gv_diffHeightPct'));
+    return saved >= 15 && saved <= 80 ? saved : 42;
+  });
+  const dragModeRef = useRef<'sidebar' | 'details' | 'diff' | null>(null);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeId) ?? null,
@@ -238,15 +249,33 @@ export default function App() {
 
   const graphRows = useMemo(() => buildCommitGraph(visibleCommits), [visibleCommits]);
 
-  // Vertical splitter drag handlers
+  // Panel splitter drag handlers
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
-      if (!draggingRef.current) return;
-      const pct = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
-      setDiffHeightPct(Math.max(20, Math.min(75, pct)));
+      const mode = dragModeRef.current;
+      if (!mode) return;
+      if (mode === 'sidebar') {
+        const next = Math.max(150, Math.min(480, e.clientX));
+        setSidebarWidth(next);
+        localStorage.setItem('gv_sidebarWidth', String(Math.round(next)));
+      } else if (mode === 'details') {
+        const maxW = Math.max(300, window.innerWidth - sidebarWidth - 220);
+        const next = Math.max(240, Math.min(maxW, window.innerWidth - e.clientX));
+        setDetailsWidth(next);
+        localStorage.setItem('gv_detailsWidth', String(Math.round(next)));
+      } else if (mode === 'diff') {
+        const pct = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
+        const next = Math.max(15, Math.min(80, pct));
+        setDiffHeightPct(next);
+        localStorage.setItem('gv_diffHeightPct', String(Math.round(next)));
+      }
     };
     const onMouseUp = () => {
-      draggingRef.current = false;
+      if (dragModeRef.current) {
+        dragModeRef.current = null;
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
     };
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
@@ -254,7 +283,13 @@ export default function App() {
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, []);
+  }, [sidebarWidth]);
+
+  const startDrag = (mode: 'sidebar' | 'details' | 'diff') => {
+    dragModeRef.current = mode;
+    document.body.style.cursor = mode === 'diff' ? 'row-resize' : 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
 
   const handleCloseTab = (id: string) => {
     setSessions((prev) => {
@@ -364,6 +399,7 @@ export default function App() {
         /* Main Fork-style Workspace */
         <div className="flex-1 flex overflow-hidden min-h-0">
           <Sidebar
+            width={sidebarWidth}
             repo={activeSession.summary}
             activeView={activeView}
             selectedRef={selectedRefName}
@@ -374,6 +410,13 @@ export default function App() {
             }}
             onSelectStash={handleSelectOid}
             statusText={loadingRepo ? 'Carregando...' : 'Ready'}
+          />
+
+          {/* Resizable vertical splitter: Sidebar <-> Main */}
+          <div
+            onMouseDown={() => startDrag('sidebar')}
+            className="w-1 bg-[#2d2d30] hover:bg-[#4ea1ff] cursor-col-resize shrink-0 transition-colors"
+            title="Arraste para redimensionar a barra lateral"
           />
 
           {/* Right main area: top (graph + details) and bottom (diff viewer) */}
@@ -398,7 +441,15 @@ export default function App() {
                 onLoadMore={handleLoadMore}
               />
 
+              {/* Resizable vertical splitter: Graph <-> Commit Details */}
+              <div
+                onMouseDown={() => startDrag('details')}
+                className="w-1 bg-[#2d2d30] hover:bg-[#4ea1ff] cursor-col-resize shrink-0 transition-colors"
+                title="Arraste para redimensionar os detalhes do commit"
+              />
+
               <CommitDetails
+                width={detailsWidth}
                 commit={selectedCommit}
                 changedFiles={changedFiles}
                 loadingFiles={loadingFiles}
@@ -409,10 +460,9 @@ export default function App() {
 
             {/* Resizable horizontal splitter */}
             <div
-              onMouseDown={() => {
-                draggingRef.current = true;
-              }}
+              onMouseDown={() => startDrag('diff')}
               className="h-1 bg-[#2d2d30] hover:bg-[#4ea1ff] cursor-row-resize shrink-0 transition-colors"
+              title="Arraste para redimensionar o painel de diff"
             />
 
             {/* Bottom half: Diff viewer */}
