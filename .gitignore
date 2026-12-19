@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .wrangler/
+src-tauri/target/
 .env
 .env.*
 *.log

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { FolderGit2, FolderOpen, Trash2 } from 'lucide-react';
 import { ActionModals, type ModalKind } from './components/ActionModals';
 import { CommitDetails } from './components/CommitDetails';
@@ -8,22 +9,35 @@ import { Sidebar, type SidebarView } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { GitRepoReader, sshToHttpsUrl } from './git/gitReader';
 import { listRecentRepos, removeRecentRepo, saveRecentRepo } from './git/recentRepos';
+import {
+  isTauriRuntime,
+  listDesktopRecents,
+  removeDesktopRecent,
+  saveDesktopRecent,
+  TauriGitRepo,
+  type RecentDesktopRepo,
+} from './git/tauriRepo';
 import type { ChangedFile, GitCommit, RecentRepo, RepoSummary } from './types/git';
 import { buildCommitGraph } from './utils/commitGraph';
+
+type AnyGitReader = GitRepoReader | TauriGitRepo;
 
 interface RepoSession {
   id: string;
   name: string;
-  handle: FileSystemDirectoryHandle;
-  reader: GitRepoReader;
+  handle?: FileSystemDirectoryHandle;
+  desktopPath?: string;
+  reader: AnyGitReader;
   summary: RepoSummary;
   maxCommits: number;
 }
 
 export default function App() {
+  const isDesktop = isTauriRuntime();
   const [sessions, setSessions] = useState<RepoSession[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [recentRepos, setRecentRepos] = useState<RecentRepo[]>([]);
+  const [desktopRecents, setDesktopRecents] = useState<RecentDesktopRepo[]>([]);
   const [loadingRepo, setLoadingRepo] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -69,13 +83,17 @@ export default function App() {
   );
 
   useEffect(() => {
-    listRecentRepos()
-      .then(setRecentRepos)
-      .catch(() => {});
-  }, []);
+    if (isDesktop) {
+      setDesktopRecents(listDesktopRecents());
+    } else {
+      listRecentRepos()
+        .then(setRecentRepos)
+        .catch(() => {});
+    }
+  }, [isDesktop]);
 
   const handleSelectCommit = useCallback(
-    async (commit: GitCommit, readerOverride?: GitRepoReader) => {
+    async (commit: GitCommit, readerOverride?: AnyGitReader) => {
       const reader = readerOverride ?? activeSession?.reader;
       if (!reader) return;
 
@@ -167,7 +185,68 @@ export default function App() {
     [handleSelectCommit],
   );
 
+  const openDesktopPath = useCallback(
+    async (repoPath: string, existingId?: string) => {
+      setErrorMsg(null);
+      setLoadingRepo(true);
+      try {
+        const reader = new TauriGitRepo(repoPath);
+        const summary = await reader.loadSummary(400);
+        const id = existingId ?? repoPath;
+
+        const session: RepoSession = {
+          id,
+          name: summary.name,
+          desktopPath: repoPath,
+          reader,
+          summary,
+          maxCommits: 400,
+        };
+
+        setSessions((prev) => {
+          const filtered = prev.filter((s) => s.id !== id);
+          return [...filtered, session];
+        });
+        setActiveId(id);
+        setActiveView('history');
+        setSelectedRefOid(null);
+        setSelectedRefName(null);
+
+        setDesktopRecents(saveDesktopRecent(repoPath, summary.name));
+
+        if (summary.commits.length > 0) {
+          await handleSelectCommit(summary.commits[0], reader);
+        } else {
+          setSelectedCommit(null);
+          setChangedFiles([]);
+          setSelectedFile(null);
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoadingRepo(false);
+      }
+    },
+    [handleSelectCommit],
+  );
+
   const handleOpenPicker = async () => {
+    if (isDesktop) {
+      try {
+        const selected = await openDialog({
+          directory: true,
+          multiple: false,
+          title: 'Selecionar repositório Git',
+        });
+        if (typeof selected === 'string' && selected) {
+          await openDesktopPath(selected);
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
     const picker = (window as unknown as { showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle> })
       .showDirectoryPicker;
     if (!picker) {
@@ -188,10 +267,15 @@ export default function App() {
 
   const handleRefresh = async () => {
     if (!activeSession) return;
-    await openDirectoryHandle(activeSession.handle, activeSession.id);
+    if (activeSession.desktopPath) {
+      await openDesktopPath(activeSession.desktopPath, activeSession.id);
+    } else if (activeSession.handle) {
+      await openDirectoryHandle(activeSession.handle, activeSession.id);
+    }
   };
 
-  const ensureWritePermission = async (handle: FileSystemDirectoryHandle) => {
+  const ensureWritePermission = async (handle?: FileSystemDirectoryHandle) => {
+    if (!handle) return;
     const permHandle = handle as unknown as {
       queryPermission(desc: { mode: string }): Promise<PermissionState>;
       requestPermission(desc: { mode: string }): Promise<PermissionState>;
@@ -204,16 +288,6 @@ export default function App() {
     }
   };
 
-  const handleOpenActionModal = async (kind: Exclude<ModalKind, null>) => {
-    if (!activeSession) return;
-    setActionError(null);
-    if (kind === 'pull' || kind === 'push') {
-      const rawUrl = await activeSession.reader.getOriginUrl();
-      setDefaultHttpsUrl(sshToHttpsUrl(rawUrl));
-    }
-    setModalKind(kind);
-  };
-
   const runWriteAction = async (fn: () => Promise<void>) => {
     if (!activeSession) return;
     setActionBusy(true);
@@ -222,7 +296,7 @@ export default function App() {
       await ensureWritePermission(activeSession.handle);
       await fn();
       setModalKind(null);
-      await openDirectoryHandle(activeSession.handle, activeSession.id);
+      await handleRefresh();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.toLowerCase().includes('cors') || msg.toLowerCase().includes('failed to fetch')) {
@@ -237,15 +311,84 @@ export default function App() {
     }
   };
 
+  const handleOpenActionModal = async (
+    kind: Exclude<ModalKind, null> | 'cherry-pick' | 'revert',
+  ) => {
+    if (!activeSession) return;
+    setActionError(null);
+
+    if (activeSession.reader instanceof TauriGitRepo) {
+      const tauriRepo = activeSession.reader;
+      if (kind === 'pull') {
+        setLoadingRepo(true);
+        try {
+          await tauriRepo.pullNative();
+          await handleRefresh();
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        } finally {
+          setLoadingRepo(false);
+        }
+        return;
+      }
+      if (kind === 'push') {
+        setLoadingRepo(true);
+        try {
+          await tauriRepo.pushNative();
+          await handleRefresh();
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        } finally {
+          setLoadingRepo(false);
+        }
+        return;
+      }
+      if (kind === 'cherry-pick') {
+        if (!selectedCommit) return;
+        setLoadingRepo(true);
+        try {
+          await tauriRepo.cherryPickNative(selectedCommit.oid);
+          await handleRefresh();
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        } finally {
+          setLoadingRepo(false);
+        }
+        return;
+      }
+      if (kind === 'revert') {
+        if (!selectedCommit) return;
+        setLoadingRepo(true);
+        try {
+          await tauriRepo.revertNative(selectedCommit.oid);
+          await handleRefresh();
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        } finally {
+          setLoadingRepo(false);
+        }
+        return;
+      }
+    }
+
+    if (kind === 'cherry-pick' || kind === 'revert') return;
+
+    if ((kind === 'pull' || kind === 'push') && activeSession.reader instanceof GitRepoReader) {
+      const rawUrl = await activeSession.reader.getOriginUrl();
+      setDefaultHttpsUrl(sshToHttpsUrl(rawUrl));
+    }
+    setModalKind(kind);
+  };
+
   const handleCheckoutBranch = async (branchName: string) => {
     if (!activeSession) return;
     setErrorMsg(null);
     try {
       await ensureWritePermission(activeSession.handle);
       await activeSession.reader.checkoutBranch(branchName);
-      await openDirectoryHandle(activeSession.handle, activeSession.id);
+      await handleRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro ao fazer checkout.');
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -374,6 +517,7 @@ export default function App() {
         activeTabId={activeId}
         recentRepos={recentRepos}
         loading={loadingRepo}
+        isDesktop={isDesktop}
         onSelectTab={(id) => {
           setActiveId(id);
           const s = sessions.find((x) => x.id === id);
@@ -412,7 +556,9 @@ export default function App() {
               <div>
                 <h1 className="text-[15px] font-semibold text-white">Git Viewer</h1>
                 <p className="text-[12px] text-[#9d9da0]">
-                  Leitura local no navegador via File System Access API
+                  {isDesktop
+                    ? 'Aplicativo desktop nativo com Git do sistema'
+                    : 'Leitura local no navegador via File System Access API'}
                 </p>
               </div>
             </div>
@@ -427,7 +573,43 @@ export default function App() {
               {loadingRepo ? 'Carregando repositório...' : 'Abrir Repositório Local'}
             </button>
 
-            {recentRepos.length > 0 && (
+            {isDesktop && desktopRecents.length > 0 && (
+              <div className="mt-5">
+                <div className="text-[11px] uppercase tracking-wider text-[#858585] mb-2">
+                  Recentes
+                </div>
+                <div className="space-y-1">
+                  {desktopRecents.map((repo) => (
+                    <div
+                      key={repo.path}
+                      onClick={() => openDesktopPath(repo.path)}
+                      className="group flex items-center justify-between px-2.5 py-1.5 rounded bg-[#1e1e1f] hover:bg-[#2a2d2e] border border-[#2d2d30] cursor-pointer text-[12px]"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <FolderGit2 className="w-3.5 h-3.5 text-[#4ea1ff] shrink-0" />
+                        <div className="truncate">
+                          <div className="text-[#e0e0e0] truncate">{repo.name}</div>
+                          <div className="text-[10px] text-[#7a7a7e] truncate">{repo.path}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDesktopRecents(removeDesktopRecent(repo.path));
+                        }}
+                        className="opacity-0 group-hover:opacity-100 text-[#858585] hover:text-[#f14c4c] p-0.5 cursor-pointer"
+                        title="Remover dos recentes"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!isDesktop && recentRepos.length > 0 && (
               <div className="mt-5">
                 <div className="text-[11px] uppercase tracking-wider text-[#858585] mb-2">
                   Recentes
@@ -565,23 +747,40 @@ export default function App() {
           }
           onMerge={(theirs) =>
             runWriteAction(async () => {
-              const ours = activeSession.summary.currentBranch;
-              if (!ours) throw new Error('Nenhuma branch atual (HEAD detached).');
-              await activeSession.reader.mergeBranch(ours, theirs);
+              if (activeSession.reader instanceof TauriGitRepo) {
+                await activeSession.reader.mergeBranch(theirs);
+              } else {
+                const ours = activeSession.summary.currentBranch;
+                if (!ours) throw new Error('Nenhuma branch atual (HEAD detached).');
+                await activeSession.reader.mergeBranch(ours, theirs);
+              }
+            })
+          }
+          onRebase={(onto) =>
+            runWriteAction(async () => {
+              if (activeSession.reader instanceof TauriGitRepo) {
+                await activeSession.reader.rebaseNative(onto);
+              }
             })
           }
           onPull={(url, username, token) =>
-            runWriteAction(() => activeSession.reader.pullHttps(url, username, token))
+            runWriteAction(async () => {
+              if (activeSession.reader instanceof GitRepoReader) {
+                await activeSession.reader.pullHttps(url, username, token);
+              }
+            })
           }
           onPush={(url, username, token) =>
-            runWriteAction(() =>
-              activeSession.reader.pushHttps(
-                url,
-                username,
-                token,
-                activeSession.summary.currentBranch ?? undefined,
-              ),
-            )
+            runWriteAction(async () => {
+              if (activeSession.reader instanceof GitRepoReader) {
+                await activeSession.reader.pushHttps(
+                  url,
+                  username,
+                  token,
+                  activeSession.summary.currentBranch ?? undefined,
+                );
+              }
+            })
           }
         />
       )}

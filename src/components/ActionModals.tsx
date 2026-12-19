@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { GitCommit, GitRef } from '../types/git';
 
-export type ModalKind = 'add-branch' | 'add-tag' | 'merge' | 'pull' | 'push' | null;
+export type ModalKind = 'add-branch' | 'add-tag' | 'merge' | 'rebase' | 'pull' | 'push' | null;
 
 interface ActionModalsProps {
   kind: ModalKind;
@@ -17,6 +17,7 @@ interface ActionModalsProps {
   onAddBranch: (name: string, startOid: string | undefined, checkout: boolean) => void;
   onAddTag: (name: string, targetOid: string, message: string) => void;
   onMerge: (theirs: string) => void;
+  onRebase?: (onto: string) => void;
   onPull: (url: string, username: string, token: string) => void;
   onPush: (url: string, username: string, token: string) => void;
 }
@@ -34,6 +35,7 @@ export function ActionModals({
   onAddBranch,
   onAddTag,
   onMerge,
+  onRebase,
   onPull,
   onPush,
 }: ActionModalsProps) {
@@ -86,6 +88,7 @@ export function ActionModals({
             {kind === 'add-branch' && 'Criar Nova Branch'}
             {kind === 'add-tag' && 'Criar Nova Tag'}
             {kind === 'merge' && `Merge em "${currentBranch || 'HEAD'}"`}
+            {kind === 'rebase' && `Rebase "${currentBranch || 'HEAD'}" em`}
             {kind === 'pull' && 'Pull (HTTPS + Token)'}
             {kind === 'push' && 'Push (HTTPS + Token)'}
           </span>
@@ -216,18 +219,19 @@ export function ActionModals({
             </form>
           )}
 
-          {kind === 'merge' && (
+          {(kind === 'merge' || kind === 'rebase') && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!mergeSource) return;
-                onMerge(mergeSource);
+                if (kind === 'merge') onMerge(mergeSource);
+                else onRebase?.(mergeSource);
               }}
               className="space-y-3"
             >
               <div>
                 <label className="block text-[#9d9da0] mb-1">
-                  Mesclar para a branch atual (<strong className="text-white">{currentBranch}</strong>)
+                  {kind === 'merge' ? 'Mesclar' : 'Fazer rebase de'} (<strong className="text-white">{currentBranch}</strong>){kind === 'rebase' ? ' sobre:' : ' a partir de:'}
                 </label>
                 <select
                   value={mergeSource}
@@ -261,7 +265,13 @@ export function ActionModals({
                   disabled={busy || !mergeSource || !currentBranch}
                   className="px-3 py-1.5 rounded bg-[#0e639c] hover:bg-[#1177bb] text-white font-medium disabled:opacity-50 cursor-pointer"
                 >
-                  {busy ? 'Mesclando...' : 'Executar Merge'}
+                  {busy
+                    ? kind === 'merge'
+                      ? 'Mesclando...'
+                      : 'Aplicando Rebase...'
+                    : kind === 'merge'
+                      ? 'Executar Merge'
+                      : 'Executar Rebase'}
                 </button>
               </div>
             </form>

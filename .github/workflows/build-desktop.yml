@@ -1,0 +1,40 @@
+name: Build Windows Portable (.exe)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Tauri portable executable
+        run: npx tauri build --no-bundle
+
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitViewer-Windows-Portable
+          path: src-tauri/target/release/git-viewer.exe
+          if-no-files-found: error

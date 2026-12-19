@@ -17,7 +17,8 @@ interface TopBarProps {
   onOpenNewRepo: () => void;
   onOpenRecent: (repo: RecentRepo) => void;
   onRefresh: () => void;
-  onAction: (kind: Exclude<ModalKind, null>) => void;
+  onAction: (kind: Exclude<ModalKind, null> | 'cherry-pick' | 'revert') => void;
+  isDesktop?: boolean;
 }
 
 function PullIcon() {
@@ -123,6 +124,7 @@ export function TopBar({
   onOpenNewRepo,
   onRefresh,
   onAction,
+  isDesktop = false,
 }: TopBarProps) {
   return (
     <header className="select-none shrink-0">
@@ -254,9 +256,10 @@ export function TopBar({
 
         <button
           type="button"
-          disabled
-          title={LOCAL_AGENT_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-40 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading || !isDesktop}
+          onClick={() => onAction('rebase')}
+          title={isDesktop ? 'Fazer rebase da branch atual' : LOCAL_AGENT_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <RebaseIcon />
           <span className="text-[10px] mt-0.5">Rebase</span>
@@ -264,9 +267,10 @@ export function TopBar({
 
         <button
           type="button"
-          disabled
-          title={LOCAL_AGENT_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-40 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading || !isDesktop}
+          onClick={() => onAction('cherry-pick')}
+          title={isDesktop ? 'Cherry-pick do commit selecionado' : LOCAL_AGENT_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <CherryPickIcon />
           <span className="text-[10px] mt-0.5">Cherry-Pick</span>
@@ -274,9 +278,10 @@ export function TopBar({
 
         <button
           type="button"
-          disabled
-          title={LOCAL_AGENT_TITLE}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-40 cursor-not-allowed shrink-0"
+          disabled={!activeTabId || loading || !isDesktop}
+          onClick={() => onAction('revert')}
+          title={isDesktop ? 'Reverter o commit selecionado' : LOCAL_AGENT_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
         >
           <RevertIcon />
           <span className="text-[10px] mt-0.5">Revert</span>
