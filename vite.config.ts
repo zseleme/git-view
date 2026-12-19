@@ -15,4 +15,17 @@ export default defineConfig({
   optimizeDeps: {
     include: ['buffer', 'isomorphic-git', 'diff', 'highlight.js'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom'],
+          git: ['isomorphic-git', 'buffer'],
+          diff: ['diff'],
+          hljs: ['highlight.js'],
+          icons: ['lucide-react'],
+        },
+      },
+    },
+  },
 });
