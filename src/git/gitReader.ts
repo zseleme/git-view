@@ -166,6 +166,10 @@ export class GitRepoReader {
     };
   }
 
+  async readCommitByOid(oid: string): Promise<GitCommit | null> {
+    return this.readCommitSafe(oid);
+  }
+
   private async readCommitSafe(oid: string): Promise<GitCommit | null> {
     try {
       const res = await git.readCommit({

@@ -215,7 +215,9 @@ export default function App() {
 
   const handleSelectOid = async (oid: string) => {
     if (!activeSession) return;
-    const found = activeSession.summary.commits.find((c) => c.oid === oid);
+    const found =
+      activeSession.summary.commits.find((c) => c.oid === oid) ??
+      (await activeSession.reader.readCommitByOid(oid));
     if (found) {
       setActiveView('history');
       await handleSelectCommit(found);
