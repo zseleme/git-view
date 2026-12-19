@@ -7,6 +7,8 @@ export interface WordSpan {
 
 export interface DiffRow {
   type: 'context' | 'add' | 'remove' | 'modify';
+  hunkId?: number;
+  hunkKind?: 'add' | 'remove' | 'modify';
   leftLine?: number;
   leftText?: string;
   leftSpans?: WordSpan[];
@@ -42,6 +44,7 @@ export function computeSideBySideDiff(
   let rightLine = 1;
   let addedCount = 0;
   let removedCount = 0;
+  let hunkSeq = 0;
 
   let i = 0;
   while (i < parts.length) {
@@ -68,6 +71,7 @@ export function computeSideBySideDiff(
       const addedLines = splitLinesClean(parts[i + 1].value);
       removedCount += removedLines.length;
       addedCount += addedLines.length;
+      const hunkId = ++hunkSeq;
 
       const maxLen = Math.max(removedLines.length, addedLines.length);
       for (let k = 0; k < maxLen; k++) {
@@ -90,6 +94,8 @@ export function computeSideBySideDiff(
           }
           allRows.push({
             type: 'modify',
+            hunkId,
+            hunkKind: 'modify',
             leftLine: leftLine++,
             leftText: removedLines[k],
             leftSpans,
@@ -100,12 +106,16 @@ export function computeSideBySideDiff(
         } else if (hasLeft) {
           allRows.push({
             type: 'remove',
+            hunkId,
+            hunkKind: 'modify',
             leftLine: leftLine++,
             leftText: removedLines[k],
           });
         } else {
           allRows.push({
             type: 'add',
+            hunkId,
+            hunkKind: 'modify',
             rightLine: rightLine++,
             rightText: addedLines[k],
           });
@@ -117,18 +127,24 @@ export function computeSideBySideDiff(
 
     if (part.removed) {
       removedCount += lines.length;
+      const hunkId = ++hunkSeq;
       for (const line of lines) {
         allRows.push({
           type: 'remove',
+          hunkId,
+          hunkKind: 'remove',
           leftLine: leftLine++,
           leftText: line,
         });
       }
     } else if (part.added) {
       addedCount += lines.length;
+      const hunkId = ++hunkSeq;
       for (const line of lines) {
         allRows.push({
           type: 'add',
+          hunkId,
+          hunkKind: 'add',
           rightLine: rightLine++,
           rightText: line,
         });

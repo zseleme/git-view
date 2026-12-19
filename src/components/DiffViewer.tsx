@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ChangedFile } from '../types/git';
 import { computeSideBySideDiff, type DiffRow, type WordSpan } from '../utils/diffEngine';
@@ -12,6 +12,17 @@ interface DiffViewerProps {
 }
 
 type DiffMode = 'side-by-side' | 'unified';
+
+interface HunkConnector {
+  hunkId: number;
+  kind: 'add' | 'remove' | 'modify';
+  yL1: number;
+  yL2: number;
+  yR1: number;
+  yR2: number;
+}
+
+const GUTTER_WIDTH = 28;
 
 function CodeCell({
   text,
@@ -74,10 +85,15 @@ export function DiffViewer({ file, oldText, newText, loading }: DiffViewerProps)
   const [wordWrap, setWordWrap] = useState(false);
   const [ignoreWs, setIgnoreWs] = useState(false);
   const [expandedChunks, setExpandedChunks] = useState<Record<string, boolean>>({});
+  const [connectors, setConnectors] = useState<HunkConnector[]>([]);
+  const [svgHeight, setSvgHeight] = useState(0);
+
+  const sideGridRef = useRef<HTMLDivElement>(null);
+  const leftColRef = useRef<HTMLDivElement>(null);
+  const rightColRef = useRef<HTMLDivElement>(null);
 
   const computed = useMemo(() => {
     if (!file) return null;
-    // Reset expanded chunks implicitly by keying on file+texts via useMemo
     return computeSideBySideDiff(oldText, newText, {
       ignoreWhitespace: ignoreWs,
       contextLines: compact ? 3 : 999999,
@@ -90,6 +106,73 @@ export function DiffViewer({ file, oldText, newText, loading }: DiffViewerProps)
     setExpandedChunks((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const measureConnectors = useCallback(() => {
+    if (mode !== 'side-by-side' || !sideGridRef.current || !leftColRef.current || !rightColRef.current) {
+      setConnectors([]);
+      return;
+    }
+
+    const containerRect = sideGridRef.current.getBoundingClientRect();
+    const totalH = Math.max(
+      leftColRef.current.scrollHeight,
+      rightColRef.current.scrollHeight,
+      sideGridRef.current.clientHeight,
+    );
+    setSvgHeight(totalH);
+
+    const getBounds = (col: HTMLElement) => {
+      const map = new Map<number, { y1: number; y2: number; kind: 'add' | 'remove' | 'modify' }>();
+      const els = col.querySelectorAll<HTMLElement>('[data-hunk-id]');
+      els.forEach((el) => {
+        const id = Number(el.dataset.hunkId);
+        const kind = (el.dataset.hunkKind as 'add' | 'remove' | 'modify') || 'modify';
+        const rect = el.getBoundingClientRect();
+        const top = rect.top - containerRect.top;
+        const bottom = rect.bottom - containerRect.top;
+        const existing = map.get(id);
+        if (!existing) {
+          map.set(id, { y1: top, y2: bottom, kind });
+        } else {
+          existing.y1 = Math.min(existing.y1, top);
+          existing.y2 = Math.max(existing.y2, bottom);
+        }
+      });
+      return map;
+    };
+
+    const leftMap = getBounds(leftColRef.current);
+    const rightMap = getBounds(rightColRef.current);
+
+    const allIds = new Set<number>([...leftMap.keys(), ...rightMap.keys()]);
+    const next: HunkConnector[] = [];
+
+    for (const id of allIds) {
+      const l = leftMap.get(id);
+      const r = rightMap.get(id);
+      if (!l || !r) continue;
+      next.push({
+        hunkId: id,
+        kind: l.kind || r.kind,
+        yL1: l.y1,
+        yL2: l.y2,
+        yR1: r.y1,
+        yR2: r.y2,
+      });
+    }
+
+    setConnectors(next);
+  }, [mode]);
+
+  useLayoutEffect(() => {
+    measureConnectors();
+    if (!sideGridRef.current) return;
+    const ro = new ResizeObserver(() => measureConnectors());
+    ro.observe(sideGridRef.current);
+    if (leftColRef.current) ro.observe(leftColRef.current);
+    if (rightColRef.current) ro.observe(rightColRef.current);
+    return () => ro.disconnect();
+  }, [measureConnectors, computed, expandedChunks, wordWrap]);
+
   if (!file) {
     return (
       <div className="flex-1 bg-[#1b1b1c] flex items-center justify-center text-[12px] text-[#7a7a7e]">
@@ -100,51 +183,88 @@ export function DiffViewer({ file, oldText, newText, loading }: DiffViewerProps)
 
   const { fileName } = splitFilePath(file.path);
 
-  const renderSideBySideRow = (row: DiffRow, key: string) => {
-    const leftBg =
-      row.type === 'remove' || row.type === 'modify'
-        ? 'bg-[#4b1f24]/60'
-        : row.type === 'add'
-          ? 'bg-[#1e1e1f]'
-          : '';
-    const rightBg =
-      row.type === 'add' || row.type === 'modify'
-        ? 'bg-[#1e3d28]/70'
-        : row.type === 'remove'
-          ? 'bg-[#1e1e1f]'
-          : '';
+  const renderSideColumn = (side: 'left' | 'right') => {
+    if (!computed) return null;
+    const elements: React.ReactNode[] = [];
 
-    return (
-      <div key={key} className="flex border-b border-[#252526]/40 hover:bg-white/[0.02]">
-        {/* Left side */}
-        <div className={`w-1/2 flex border-r border-[#2d2d30] min-w-0 ${leftBg}`}>
-          <span className="w-11 shrink-0 text-right pr-2 select-none font-mono text-[11px] leading-[19px] text-[#6d6d70] bg-[#1e1e1f]/70 border-r border-[#2d2d30]/60">
-            {row.leftLine ?? ''}
-          </span>
-          <CodeCell
-            text={row.leftText}
-            spans={row.leftSpans}
-            lang={lang}
-            variant={row.type === 'remove' || row.type === 'modify' ? 'remove' : 'context'}
-            wordWrap={wordWrap}
-          />
-        </div>
+    computed.chunks.forEach((chunk, cIdx) => {
+      if (chunk.kind === 'collapsed' && !expandedChunks[chunk.id]) {
+        elements.push(
+          <button
+            key={`${side}-col-${chunk.id}`}
+            type="button"
+            onClick={() => toggleExpand(chunk.id)}
+            className="w-full py-0.5 bg-[#252526] hover:bg-[#2d2d30] border-y border-[#2d2d30] text-[11px] text-[#858585] hover:text-[#cccccc] flex items-center justify-center gap-2 cursor-pointer select-none"
+          >
+            <ChevronUp className="w-3 h-3" />
+            <span>{chunk.rows.length} lines hidden</span>
+            <span className="text-[#4ea1ff]">show</span>
+            <ChevronDown className="w-3 h-3" />
+          </button>,
+        );
+        return;
+      }
 
-        {/* Right side */}
-        <div className={`w-1/2 flex min-w-0 ${rightBg}`}>
-          <span className="w-11 shrink-0 text-right pr-2 select-none font-mono text-[11px] leading-[19px] text-[#6d6d70] bg-[#1e1e1f]/70 border-r border-[#2d2d30]/60">
-            {row.rightLine ?? ''}
-          </span>
-          <CodeCell
-            text={row.rightText}
-            spans={row.rightSpans}
-            lang={lang}
-            variant={row.type === 'add' || row.type === 'modify' ? 'add' : 'context'}
-            wordWrap={wordWrap}
-          />
-        </div>
-      </div>
-    );
+      let lastAnchorHunk: number | undefined;
+
+      chunk.rows.forEach((row, rIdx) => {
+        const lineNum = side === 'left' ? row.leftLine : row.rightLine;
+        const text = side === 'left' ? row.leftText : row.rightText;
+        const spans = side === 'left' ? row.leftSpans : row.rightSpans;
+
+        if (text === undefined) {
+          // Place a 0-height anchor once per hunk on the empty side so SVG connector knows the exact Y
+          if (row.hunkId && row.hunkId !== lastAnchorHunk) {
+            lastAnchorHunk = row.hunkId;
+            elements.push(
+              <div
+                key={`${side}-anchor-${cIdx}-${rIdx}`}
+                data-hunk-id={row.hunkId}
+                data-hunk-kind={row.hunkKind}
+                className="h-0 w-full pointer-events-none"
+              />,
+            );
+          }
+          return;
+        }
+
+        lastAnchorHunk = row.hunkId;
+        const isChanged = row.type !== 'context';
+        const bg =
+          side === 'left'
+            ? row.type === 'remove' || row.type === 'modify'
+              ? 'bg-[#4b1f24]/60'
+              : ''
+            : row.type === 'add' || row.type === 'modify'
+              ? 'bg-[#1e3d28]/70'
+              : '';
+
+        const variant =
+          !isChanged ? 'context' : side === 'left' ? 'remove' : 'add';
+
+        elements.push(
+          <div
+            key={`${side}-row-${cIdx}-${rIdx}`}
+            data-hunk-id={row.hunkId}
+            data-hunk-kind={row.hunkKind}
+            className={`flex border-b border-[#252526]/40 hover:bg-white/[0.02] ${bg}`}
+          >
+            <span className="w-11 shrink-0 text-right pr-2 select-none font-mono text-[11px] leading-[19px] text-[#6d6d70] bg-[#1e1e1f]/70 border-r border-[#2d2d30]/60">
+              {lineNum ?? ''}
+            </span>
+            <CodeCell
+              text={text}
+              spans={spans}
+              lang={lang}
+              variant={variant}
+              wordWrap={wordWrap}
+            />
+          </div>,
+        );
+      });
+    });
+
+    return elements;
   };
 
   const renderUnifiedRow = (row: DiffRow, key: string) => {
@@ -314,6 +434,54 @@ export function DiffViewer({ file, oldText, newText, loading }: DiffViewerProps)
           <div className="p-4 text-[12px] text-[#858585]">Carregando diff...</div>
         ) : !computed || computed.chunks.length === 0 ? (
           <div className="p-4 text-[12px] text-[#7a7a7e]">Sem diferenças de texto neste arquivo.</div>
+        ) : mode === 'side-by-side' ? (
+          <div ref={sideGridRef} className="flex items-start min-w-full relative">
+            {/* Left column */}
+            <div ref={leftColRef} className="flex-1 min-w-0">
+              {renderSideColumn('left')}
+            </div>
+
+            {/* Center transition connector gutter (Fork-style Bezier ribbons) */}
+            <div
+              style={{ width: GUTTER_WIDTH, height: svgHeight || '100%' }}
+              className="shrink-0 bg-[#181819] border-x border-[#2d2d30] relative self-stretch"
+            >
+              <svg
+                width={GUTTER_WIDTH}
+                height={svgHeight || 0}
+                className="block overflow-visible"
+              >
+                {connectors.map((c) => {
+                  const mid = GUTTER_WIDTH / 2;
+                  const fill =
+                    c.kind === 'remove'
+                      ? 'rgba(248, 81, 73, 0.28)'
+                      : c.kind === 'add'
+                        ? 'rgba(46, 160, 67, 0.28)'
+                        : 'rgba(63, 185, 80, 0.22)';
+                  const stroke =
+                    c.kind === 'remove' ? '#f85149' : '#3fb950';
+
+                  const areaPath = `M 0 ${c.yL1} C ${mid} ${c.yL1}, ${mid} ${c.yR1}, ${GUTTER_WIDTH} ${c.yR1} L ${GUTTER_WIDTH} ${c.yR2} C ${mid} ${c.yR2}, ${mid} ${c.yL2}, 0 ${c.yL2} Z`;
+                  const topLine = `M 0 ${c.yL1} C ${mid} ${c.yL1}, ${mid} ${c.yR1}, ${GUTTER_WIDTH} ${c.yR1}`;
+                  const bottomLine = `M 0 ${c.yL2} C ${mid} ${c.yL2}, ${mid} ${c.yR2}, ${GUTTER_WIDTH} ${c.yR2}`;
+
+                  return (
+                    <g key={c.hunkId}>
+                      <path d={areaPath} fill={fill} />
+                      <path d={topLine} fill="none" stroke={stroke} strokeWidth={1} strokeOpacity={0.7} />
+                      <path d={bottomLine} fill="none" stroke={stroke} strokeWidth={1} strokeOpacity={0.7} />
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+
+            {/* Right column */}
+            <div ref={rightColRef} className="flex-1 min-w-0">
+              {renderSideColumn('right')}
+            </div>
+          </div>
         ) : (
           <div className="min-w-full">
             {computed.chunks.map((chunk, cIdx) => {
@@ -333,11 +501,7 @@ export function DiffViewer({ file, oldText, newText, loading }: DiffViewerProps)
                 );
               }
 
-              return chunk.rows.map((row, rIdx) =>
-                mode === 'side-by-side'
-                  ? renderSideBySideRow(row, `${cIdx}-${rIdx}`)
-                  : renderUnifiedRow(row, `${cIdx}-${rIdx}`),
-              );
+              return chunk.rows.map((row, rIdx) => renderUnifiedRow(row, `${cIdx}-${rIdx}`));
             })}
           </div>
         )}
