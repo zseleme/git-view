@@ -1,4 +1,4 @@
-import { FolderOpen, GitPullRequest, Plus, RefreshCw, X } from 'lucide-react';
+import { FolderOpen, Plus, RefreshCw, X } from 'lucide-react';
 import type { RecentRepo } from '../types/git';
 
 export interface OpenTab {
@@ -17,6 +17,100 @@ interface TopBarProps {
   onOpenRecent: (repo: RecentRepo) => void;
   onRefresh: () => void;
 }
+
+function PullIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <ellipse cx="12" cy="10" rx="6" ry="2.2" stroke="#9d9da0" strokeWidth="1.4" />
+      <path d="M6 10v4c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2v-4" stroke="#9d9da0" strokeWidth="1.4" />
+      <path d="M6 14v4c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2v-4" stroke="#9d9da0" strokeWidth="1.4" />
+      <path d="M12 2v8m0 0l-3-3m3 3l3-3" stroke="#4ea1ff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function PushIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <ellipse cx="12" cy="10" rx="6" ry="2.2" stroke="#9d9da0" strokeWidth="1.4" />
+      <path d="M6 10v4c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2v-4" stroke="#9d9da0" strokeWidth="1.4" />
+      <path d="M6 14v4c0 1.2 2.7 2.2 6 2.2s6-1 6-2.2v-4" stroke="#9d9da0" strokeWidth="1.4" />
+      <path d="M12 10V2m0 0l-3 3m3-3l3 3" stroke="#e69f45" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function AddBranchIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path d="M8 4v14" stroke="#9d9da0" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M8 12l8-7" stroke="#9d9da0" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="8" cy="12" r="2.2" fill="#1e1e1f" stroke="#d4d4d4" strokeWidth="1.5" />
+      <path d="M16 12v6M13 15h6" stroke="#4ec94e" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function AddTagIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path
+        d="M4 11V5.5A1.5 1.5 0 015.5 4H11l7.5 7.5a1.5 1.5 0 010 2.1L13.6 18.5a1.5 1.5 0 01-2.1 0L4 11z"
+        stroke="#b8b8bc"
+        strokeWidth="1.4"
+      />
+      <circle cx="8" cy="8" r="1.2" fill="#b8b8bc" />
+      <path d="M16 13v6M13 16h6" stroke="#4ec94e" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MergeIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path d="M7 7v11M17 14v4M8.5 7.5l7 5.5" stroke="#b8b8bc" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="7" cy="6" r="2.5" fill="#1e1e1f" stroke="#4ea1ff" strokeWidth="2" />
+      <circle cx="17" cy="13" r="2" fill="#1e1e1f" stroke="#d4d4d4" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function RebaseIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path d="M7 6v12M17 9v9" stroke="#b8b8bc" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M9.5 6.5l5 2M9.5 12l5 2" stroke="#b8b8bc" strokeWidth="1.4" strokeDasharray="2 2" />
+      <circle cx="7" cy="6" r="2.2" fill="#1e1e1f" stroke="#4ea1ff" strokeWidth="1.8" />
+      <circle cx="7" cy="12" r="2.2" fill="#1e1e1f" stroke="#4ea1ff" strokeWidth="1.8" />
+      <circle cx="17" cy="9" r="2" fill="#1e1e1f" stroke="#d4d4d4" strokeWidth="1.4" />
+      <circle cx="17" cy="14" r="2" fill="#1e1e1f" stroke="#d4d4d4" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
+function CherryPickIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path d="M7 7v11M17 11v7" stroke="#b8b8bc" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M9 7.5l6 4.5" stroke="#b8b8bc" strokeWidth="1.4" strokeDasharray="2 2" />
+      <circle cx="7" cy="6" r="2.5" fill="#1e1e1f" stroke="#4ea1ff" strokeWidth="2" />
+      <circle cx="17" cy="13" r="2" fill="#1e1e1f" stroke="#d4d4d4" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function RevertIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path d="M8 7v11" stroke="#b8b8bc" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="8" cy="6" r="2.5" fill="#1e1e1f" stroke="#4ea1ff" strokeWidth="2" />
+      <circle cx="8" cy="14" r="2" fill="#1e1e1f" stroke="#d4d4d4" strokeWidth="1.5" />
+      <path d="M14 12l4 4m0-4l-4 4" stroke="#b8b8bc" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const READONLY_TITLE = 'Ação indisponível no modo somente leitura no navegador';
 
 export function TopBar({
   tabs,
@@ -69,14 +163,14 @@ export function TopBar({
       </div>
 
       {/* Action toolbar */}
-      <div className="h-11 bg-[#252526] border-b border-[#2d2d30] flex items-center px-3 gap-2">
+      <div className="h-12 bg-[#1e1e1f] border-b border-[#2d2d30] flex items-center px-3 gap-1 overflow-x-auto">
         <button
           type="button"
           onClick={onOpenNewRepo}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#323234] text-[#cccccc] hover:text-white cursor-pointer"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white cursor-pointer shrink-0"
           title="Selecionar pasta de repositório Git no computador"
         >
-          <FolderOpen className="w-4 h-4 text-[#4ea1ff]" />
+          <FolderOpen className="w-5 h-5 text-[#4ea1ff]" />
           <span className="text-[10px] mt-0.5">Abrir</span>
         </button>
 
@@ -84,23 +178,100 @@ export function TopBar({
           type="button"
           onClick={onRefresh}
           disabled={!activeTabId || loading}
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#323234] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
           title="Recarregar repositório do disco"
         >
-          <RefreshCw className={`w-4 h-4 text-[#4ec9b0] ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-5 h-5 text-[#4ec9b0] ${loading ? 'animate-spin' : ''}`} />
           <span className="text-[10px] mt-0.5">Atualizar</span>
         </button>
 
-        <div className="h-6 w-px bg-[#3c3c3e] mx-1" />
+        <div className="h-7 w-px bg-[#2d2d30] mx-1.5 shrink-0" />
+
+        {/* Pull / Push */}
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <PullIcon />
+          <span className="text-[10px] mt-0.5">Pull v</span>
+        </button>
 
         <button
           type="button"
           disabled
-          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#6d6d70] opacity-60 cursor-not-allowed"
-          title="Modo somente leitura no navegador (Pull via agente local ou HTTPS será adicionado em etapa futura)"
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
         >
-          <GitPullRequest className="w-4 h-4" />
-          <span className="text-[10px] mt-0.5">Pull</span>
+          <PushIcon />
+          <span className="text-[10px] mt-0.5">Push</span>
+        </button>
+
+        <div className="h-7 w-px bg-[#2d2d30] mx-1.5 shrink-0" />
+
+        {/* Add Branch / Add Tag */}
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <AddBranchIcon />
+          <span className="text-[10px] mt-0.5">Add Branch</span>
+        </button>
+
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <AddTagIcon />
+          <span className="text-[10px] mt-0.5">Add Tag</span>
+        </button>
+
+        <div className="h-7 w-px bg-[#2d2d30] mx-1.5 shrink-0" />
+
+        {/* Merge / Rebase / Cherry-Pick / Revert */}
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <MergeIcon />
+          <span className="text-[10px] mt-0.5">Merge</span>
+        </button>
+
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <RebaseIcon />
+          <span className="text-[10px] mt-0.5">Rebase</span>
+        </button>
+
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <CherryPickIcon />
+          <span className="text-[10px] mt-0.5">Cherry-Pick</span>
+        </button>
+
+        <button
+          type="button"
+          disabled
+          title={READONLY_TITLE}
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[#9d9da0] opacity-55 cursor-not-allowed shrink-0"
+        >
+          <RevertIcon />
+          <span className="text-[10px] mt-0.5">Revert</span>
         </button>
       </div>
     </header>
